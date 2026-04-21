@@ -137,7 +137,7 @@ function SendModal({ onClose, onSent }) {
     try {
       const res = await fetch('/api/send-contract', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-admin-auth': 'OneduAdmin2026*' },
         body: JSON.stringify({
           ...form,
           services: services.filter(s => s.hizmet),
@@ -597,7 +597,7 @@ function ContractRow({ contract, onCopy, onDownload, onDelete, onUpdate }) {
         )}
       </td>
       <td className="py-3.5 px-4">
-        <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="flex gap-1.5">
           <button onClick={() => onCopy(contract.id)} className="btn-ghost text-xs py-1 px-2" title="Link kopyala">🔗</button>
           {contract.status === 'signed' && (
             <button onClick={() => onDownload(contract)} className="btn-ghost text-xs py-1 px-2" title="PDF indir">📥</button>
@@ -640,7 +640,7 @@ export default function AdminDashboard() {
 
   const fetchContracts = useCallback(async () => {
     try {
-      const res = await fetch('/api/contracts')
+      const res = await fetch('/api/contracts', { headers: { 'x-admin-auth': 'OneduAdmin2026*' } })
       const data = await res.json()
       setContracts(data)
     } catch { } finally { setLoading(false) }
@@ -684,7 +684,7 @@ export default function AdminDashboard() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#050810]">
         <div className="glass-card p-8 rounded-2xl w-full max-w-sm text-center">
-          <div className="w-12 h-12 rounded-xl bg-yellow-500/10 mb-4 mx-auto flex items-center justify-center text-2xl">🔒</div>
+          <img src="/onedu-logo.png" alt="Onedu" className="mx-auto mb-6" style={{ height: '48px', objectFit: 'contain' }} />
           <h2 className="font-display text-xl text-white mb-6">Yönetici Girişi</h2>
           <input 
             type="password" 
@@ -801,13 +801,13 @@ export default function AdminDashboard() {
                     {filtered.map(c => <ContractRow key={c.id} contract={c} onCopy={copyLink} onDownload={handleDownload}
                       onUpdate={async (id, updates) => {
                         try {
-                          await fetch(`/api/contract/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updates) })
+                          await fetch(`/api/contract/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-admin-auth': 'OneduAdmin2026*' }, body: JSON.stringify(updates) })
                           fetchContracts()
                         } catch { alert('Güncelleme hatası') }
                       }}
                       onDelete={async (id) => {
                         try {
-                          await fetch(`/api/contract/${id}`, { method: 'DELETE' })
+                          await fetch(`/api/contract/${id}`, { method: 'DELETE', headers: { 'x-admin-auth': 'OneduAdmin2026*' } })
                           fetchContracts()
                         } catch { alert('Silme hatası') }
                       }} />)}
