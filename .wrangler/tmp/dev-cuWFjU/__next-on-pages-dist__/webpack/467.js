@@ -1,0 +1,1 @@
+var r={},c=(o,d,i)=>(r.__chunk_467=(u,s,a)=>{"use strict";function n(e){let t=e.headers.get("x-admin-auth")||e.headers.get("authorization");return!!t&&(t.startsWith("Bearer ")?t.slice(7):t)==="OneduAdmin2026*"}a.d(s,{J:()=>n})},r);export{c as __getNamedExports};

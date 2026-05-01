@@ -2,18 +2,32 @@
 // Returns all package templates with their services/pricing info
 import { getPackageTemplates, updatePackageTemplate } from '../../../lib/contracts'
 
-export default function handler(req, res) {
+export const config = { runtime: 'edge' }
+
+export default async function handler(req) {
   if (req.method === 'GET') {
-    return res.status(200).json(getPackageTemplates())
+    return new Response(JSON.stringify(getPackageTemplates()), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
   }
 
   if (req.method === 'PUT') {
     // Update a template's default services/pricing
-    const { key, services, pricing } = req.body
-    if (!key) return res.status(400).json({ error: 'Template key gerekli' })
+    const { key, services, pricing } = await req.json()
+    if (!key) return new Response(JSON.stringify({ error: 'Template key gerekli' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    })
     updatePackageTemplate(key, { services, pricing })
-    return res.status(200).json({ success: true })
+    return new Response(JSON.stringify({ success: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
   }
 
-  return res.status(405).json({ error: 'Method not allowed' })
+  return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+    status: 405,
+    headers: { 'Content-Type': 'application/json' },
+  })
 }

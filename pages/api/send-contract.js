@@ -6,10 +6,22 @@ import { verifyAdmin } from '../../lib/auth'
 
 export const config = { runtime: 'edge' }
 
-export default async function handler(req, res) {
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
-  if (!verifyAdmin(req)) return res.status(401).json({ error: 'Yetkisiz erişim' })
+export default async function handler(req) {
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+      status: 405,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
 
+  if (!verifyAdmin(req)) {
+    return new Response(JSON.stringify({ error: 'Yetkisiz erişim' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  const body = await req.json()
   const {
     studentName,
     studentEmail,
@@ -27,15 +39,21 @@ export default async function handler(req, res) {
     danismanAdi,
     message,
     expiresInDays = 30,
-  } = req.body
+  } = body
 
   if (!studentName || !studentEmail || !packageKey) {
-    return res.status(400).json({ error: 'studentName, studentEmail ve packageKey gereklidir.' })
+    return new Response(JSON.stringify({ error: 'studentName, studentEmail ve packageKey gereklidir.' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    })
   }
 
   const template = getTemplate(packageKey)
   if (!template) {
-    return res.status(400).json({ error: `Geçersiz paket türü: ${packageKey}` })
+    return new Response(JSON.stringify({ error: `Geçersiz paket türü: ${packageKey}` }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    })
   }
 
   const contractId = uuid()
@@ -87,17 +105,20 @@ export default async function handler(req, res) {
     audit: { sentAt: new Date().toISOString() },
   })
 
-  const host = typeof req.headers.get === 'function' ? req.headers.get('host') : req.headers.host
+  const host = req.headers.get('host')
   const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || `https://${host}`
   const signingLink = `${baseUrl}/sign/${contractId}`
 
   console.log(`✅ Sözleşme oluşturuldu: ${contract.contractLabel} → ${studentName}`)
   console.log(`🔗 ${signingLink}`)
 
-  res.status(200).json({
+  return new Response(JSON.stringify({
     contractId,
     signingLink,
     status: 'created',
     contractLabel: contract.contractLabel,
+  }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
   })
 }

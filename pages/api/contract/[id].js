@@ -1,34 +1,45 @@
 // pages/api/contract/[id].js
 // GET: fetch contract details
 // PATCH: sign the contract
+// PUT: admin update (e.g. manual sign)
 // DELETE: remove contract
 import { getContract, updateContract, deleteContract, fillPlaceholders } from '../../../lib/contracts'
 import { verifyAdmin } from '../../../lib/auth'
 
 export const config = { runtime: 'edge' }
 
-export default async function handler(req, res) {
-  const { id } = req.query
+function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+export default async function handler(req) {
+  const url = new URL(req.url)
+  const pathParts = url.pathname.split('/')
+  const id = pathParts[pathParts.length - 1]
 
   if (req.method === 'GET') {
     const contract = await getContract(id)
-    if (!contract) return res.status(404).json({ error: 'Sözleşme bulunamadı' })
+    if (!contract) return jsonResponse({ error: 'Sözleşme bulunamadı' }, 404)
 
     // Check expiry
     if (contract.status === 'pending' && contract.expiresAt && new Date() > new Date(contract.expiresAt)) {
       await updateContract(id, { status: 'expired' })
-      return res.status(200).json({ ...contract, status: 'expired' })
+      return jsonResponse({ ...contract, status: 'expired' })
     }
 
-    return res.status(200).json(contract)
+    return jsonResponse(contract)
   }
 
   if (req.method === 'PUT') {
-    if (!verifyAdmin(req)) return res.status(401).json({ error: 'Yetkisiz erişim' })
+    if (!verifyAdmin(req)) return jsonResponse({ error: 'Yetkisiz erişim' }, 401)
     const contract = await getContract(id)
-    if (!contract) return res.status(404).json({ error: 'Sözleşme bulunamadı' })
+    if (!contract) return jsonResponse({ error: 'Sözleşme bulunamadı' }, 404)
 
-    const { status } = req.body
+    const body = await req.json()
+    const { status } = body
     if (status) {
       if (status === 'signed' && contract.status === 'pending') {
         // Physical signing means we don't have digital signature data, but we process it as signed
@@ -50,29 +61,30 @@ export default async function handler(req, res) {
             method: 'Manuel (Fiziki İmzalandı)'
           }
         })
-        return res.status(200).json(updated)
+        return jsonResponse(updated)
       }
       const updated = await updateContract(id, { status })
-      return res.status(200).json(updated)
+      return jsonResponse(updated)
     }
-    return res.status(400).json({ error: 'Gerekli alanlar eksik' })
+    return jsonResponse({ error: 'Gerekli alanlar eksik' }, 400)
   }
 
   if (req.method === 'PATCH') {
     const contract = await getContract(id)
-    if (!contract) return res.status(404).json({ error: 'Sözleşme bulunamadı' })
+    if (!contract) return jsonResponse({ error: 'Sözleşme bulunamadı' }, 404)
 
     // Check expiry
     if (contract.status === 'pending' && contract.expiresAt && new Date() > new Date(contract.expiresAt)) {
       await updateContract(id, { status: 'expired' })
-      return res.status(410).json({ error: 'Sözleşme süresi dolmuş' })
+      return jsonResponse({ error: 'Sözleşme süresi dolmuş' }, 410)
     }
 
     if (contract.status === 'signed') {
-      return res.status(400).json({ error: 'Bu sözleşme zaten imzalanmış' })
+      return jsonResponse({ error: 'Bu sözleşme zaten imzalanmış' }, 400)
     }
 
-    const { status, signatureData, filledFields } = req.body
+    const body = await req.json()
+    const { status, signatureData, filledFields } = body
 
     if (status === 'signed') {
       // Merge all values and render final HTML
@@ -84,11 +96,9 @@ export default async function handler(req, res) {
       }
       const finalHtml = fillPlaceholders(contract.templateHtml, allValues)
 
-      // Audit info (support both Web API Headers and Node.js headers)
-      const h = req.headers
-      const getH = (name) => typeof h.get === 'function' ? h.get(name) : h[name]
-      const ip = getH('x-forwarded-for') || getH('x-real-ip') || req.connection?.remoteAddress || 'unknown'
-      const userAgent = getH('user-agent') || 'unknown'
+      // Audit info
+      const ip = req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || 'unknown'
+      const userAgent = req.headers.get('user-agent') || 'unknown'
 
       const updated = await updateContract(id, {
         status: 'signed',
@@ -106,20 +116,20 @@ export default async function handler(req, res) {
 
       console.log(`✅ Sözleşme imzalandı: ${contract.studentName} (${contract.contractLabel})`)
 
-      return res.status(200).json(updated)
+      return jsonResponse(updated)
     }
 
-    return res.status(400).json({ error: 'Geçersiz güncelleme' })
+    return jsonResponse({ error: 'Geçersiz güncelleme' }, 400)
   }
 
   if (req.method === 'DELETE') {
-    if (!verifyAdmin(req)) return res.status(401).json({ error: 'Yetkisiz erişim' })
+    if (!verifyAdmin(req)) return jsonResponse({ error: 'Yetkisiz erişim' }, 401)
     const contract = await getContract(id)
-    if (!contract) return res.status(404).json({ error: 'Sözleşme bulunamadı' })
+    if (!contract) return jsonResponse({ error: 'Sözleşme bulunamadı' }, 404)
     await deleteContract(id)
     console.log(`🗑️ Sözleşme silindi: ${contract.studentName} (${contract.contractLabel})`)
-    return res.status(200).json({ success: true })
+    return jsonResponse({ success: true })
   }
 
-  return res.status(405).json({ error: 'Method not allowed' })
+  return jsonResponse({ error: 'Method not allowed' }, 405)
 }
