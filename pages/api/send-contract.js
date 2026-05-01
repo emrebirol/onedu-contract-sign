@@ -4,6 +4,8 @@ import { v4 as uuid } from 'uuid'
 import { saveContract, renderContractHtml, getFieldsForVariant, getTemplate } from '../../lib/contracts'
 import { verifyAdmin } from '../../lib/auth'
 
+export const config = { runtime: 'edge' }
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!verifyAdmin(req)) return res.status(401).json({ error: 'Yetkisiz erişim' })
@@ -85,7 +87,8 @@ export default async function handler(req, res) {
     audit: { sentAt: new Date().toISOString() },
   })
 
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || `https://${req.headers.host}`
+  const host = typeof req.headers.get === 'function' ? req.headers.get('host') : req.headers.host
+  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || `https://${host}`
   const signingLink = `${baseUrl}/sign/${contractId}`
 
   console.log(`✅ Sözleşme oluşturuldu: ${contract.contractLabel} → ${studentName}`)

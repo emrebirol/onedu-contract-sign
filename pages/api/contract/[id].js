@@ -5,6 +5,8 @@
 import { getContract, updateContract, deleteContract, fillPlaceholders } from '../../../lib/contracts'
 import { verifyAdmin } from '../../../lib/auth'
 
+export const config = { runtime: 'edge' }
+
 export default async function handler(req, res) {
   const { id } = req.query
 
@@ -82,9 +84,11 @@ export default async function handler(req, res) {
       }
       const finalHtml = fillPlaceholders(contract.templateHtml, allValues)
 
-      // Audit info
-      const ip = req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.connection?.remoteAddress || 'unknown'
-      const userAgent = req.headers['user-agent'] || 'unknown'
+      // Audit info (support both Web API Headers and Node.js headers)
+      const h = req.headers
+      const getH = (name) => typeof h.get === 'function' ? h.get(name) : h[name]
+      const ip = getH('x-forwarded-for') || getH('x-real-ip') || req.connection?.remoteAddress || 'unknown'
+      const userAgent = getH('user-agent') || 'unknown'
 
       const updated = await updateContract(id, {
         status: 'signed',
