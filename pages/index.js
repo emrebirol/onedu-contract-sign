@@ -551,6 +551,331 @@ function SendModal({ onClose, onSent }) {
   )
 }
 
+// ─── Renew Dialog ────────────────────────────────────────────────────────────
+function RenewDialog({ contract, onClose, onRenewed }) {
+  const [days, setDays] = useState(30)
+  const [loading, setLoading] = useState(false)
+
+  const handleRenew = async () => {
+    setLoading(true)
+    try {
+      const res = await fetch(`/api/contract/${contract.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'x-admin-auth': 'OneduAdmin2026*' },
+        body: JSON.stringify({ action: 'renew', expiresInDays: days }),
+      })
+      if (res.ok) { onRenewed?.(); onClose() }
+      else { const d = await res.json(); alert(d.error || 'Hata oluştu') }
+    } catch { alert('Bağlantı hatası') }
+    finally { setLoading(false) }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: 'rgba(5,8,16,0.85)', backdropFilter: 'blur(8px)' }}>
+      <div className="glass-card rounded-2xl w-full max-w-sm animate-slide-up p-6"
+        style={{ boxShadow: '0 24px 64px rgba(0,0,0,0.6)' }}>
+        <div className="text-center mb-5">
+          <div className="text-4xl mb-3">🔄</div>
+          <h3 className="font-display text-lg text-white">Sözleşmeyi Yenile</h3>
+          <p className="text-sm text-gray-400 font-body mt-1">
+            <strong className="text-gold-400">{contract.studentName}</strong> için yeni süre belirleyin
+          </p>
+        </div>
+        <div className="mb-5">
+          <label className="block text-xs font-medium text-gray-400 mb-1.5 font-body">Yeni Geçerlilik Süresi</label>
+          <select className="input-field w-full" value={days}
+            onChange={e => setDays(Number(e.target.value))}>
+            {[7, 14, 30, 60, 90].map(d => <option key={d} value={d} style={{ background: '#080D1A' }}>{d} gün</option>)}
+          </select>
+        </div>
+        <div className="flex gap-3">
+          <button onClick={onClose} className="btn-ghost flex-1">İptal</button>
+          <button onClick={handleRenew} disabled={loading}
+            className="btn-primary flex-1 flex items-center justify-center gap-2">
+            {loading ? <><span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin inline-block" /> Yenileniyor...</> : '🔄 Yenile'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── Edit Modal ──────────────────────────────────────────────────────────────
+function EditModal({ contract, onClose, onSaved }) {
+  const [templates, setTemplates] = useState({})
+  const [services, setServices] = useState(contract.services || [])
+  const [pricing, setPricing] = useState(contract.pricing || { listeFiyati: 0, indirimTutari: 0, netTutar: 0, paraBirimi: 'USD' })
+  const PARA_BIRIMLERI = ['USD', 'EUR', 'GBP', 'CAD', 'TRY']
+  const [installments, setInstallments] = useState(contract.installments || [])
+  const [ekHizmetler, setEkHizmetler] = useState(contract.ekHizmetler || [])
+  const [adminFee, setAdminFee] = useState(contract.adminFee || { enabled: false, tutar: 500, paraBirimi: 'USD' })
+  const [dogrudanOdeme, setDogrudanOdeme] = useState(contract.dogrudanOdeme || { enabled: false })
+  const [extras, setExtras] = useState(contract.extras || {})
+  const [danismanAdi, setDanismanAdi] = useState(contract.danismanAdi || '')
+  const [message, setMessage] = useState(contract.message || '')
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    fetch('/api/templates').then(r => r.json()).then(setTemplates)
+  }, [])
+
+  // Auto-calc net price
+  useEffect(() => {
+    setPricing(p => ({ ...p, netTutar: Math.max(0, (p.listeFiyati || 0) - (p.indirimTutari || 0)) }))
+  }, [pricing.listeFiyati, pricing.indirimTutari])
+
+  const addService = () => setServices(s => [...s, { hizmet: '', detay: '', seans: '' }])
+  const removeService = (i) => setServices(s => s.filter((_, idx) => idx !== i))
+  const updateService = (i, field, val) => setServices(s => s.map((sv, idx) => idx === i ? { ...sv, [field]: val } : sv))
+
+  const addInstallment = () => setInstallments(inst => [...inst, { tarih: '', tutar: 0, paraBirimi: pricing.paraBirimi || 'USD' }])
+  const removeInstallment = (i) => setInstallments(inst => inst.filter((_, idx) => idx !== i))
+  const updateInstallment = (i, field, val) => setInstallments(inst => inst.map((item, idx) => idx === i ? { ...item, [field]: val } : item))
+
+  const addEkHizmet = () => setEkHizmetler(e => [...e, { hizmet: '', detay: '', fiyat: 0, seans: '', indirim: 0 }])
+  const removeEkHizmet = (i) => setEkHizmetler(e => e.filter((_, idx) => idx !== i))
+  const updateEkHizmet = (i, field, val) => setEkHizmetler(e => e.map((item, idx) => idx === i ? { ...item, [field]: val } : item))
+
+  const isStudyAbroad = contract.packageKey === 'study_abroad'
+
+  const handleSave = async () => {
+    const filledInst = installments.filter(i => i.tarih && i.tutar)
+    if (filledInst.length > 0) {
+      const taksitToplam = filledInst.reduce((s, i) => s + (i.tutar || 0), 0)
+      if (Math.abs(taksitToplam - pricing.netTutar) > 1) {
+        alert(`Taksit toplamı (${taksitToplam.toLocaleString('tr-TR')} ${pricing.paraBirimi || 'USD'}) net tutarla (${pricing.netTutar.toLocaleString('tr-TR')} ${pricing.paraBirimi || 'USD'}) eşleşmiyor.`)
+        return
+      }
+    }
+    setLoading(true)
+    try {
+      const res = await fetch(`/api/contract/${contract.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'x-admin-auth': 'OneduAdmin2026*' },
+        body: JSON.stringify({
+          action: 'edit',
+          services: services.filter(s => s.hizmet),
+          pricing,
+          installments: filledInst,
+          ekHizmetler: ekHizmetler.filter(e => e.hizmet),
+          adminFee: isStudyAbroad && adminFee.enabled ? adminFee : null,
+          dogrudanOdeme: isStudyAbroad && dogrudanOdeme.enabled ? dogrudanOdeme : null,
+          extras,
+          danismanAdi,
+          message,
+        }),
+      })
+      if (res.ok) { onSaved?.(); onClose() }
+      else { const d = await res.json(); alert(d.error || 'Hata oluştu') }
+    } catch { alert('Bağlantı hatası') }
+    finally { setLoading(false) }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: 'rgba(5,8,16,0.85)', backdropFilter: 'blur(8px)' }}>
+      <div className="glass-card rounded-2xl w-full max-w-2xl animate-slide-up"
+        style={{ boxShadow: '0 24px 64px rgba(0,0,0,0.6)', maxHeight: '92vh', overflowY: 'auto' }}>
+        <div className="p-5 border-b border-white/5 flex items-center justify-between">
+          <div>
+            <h2 className="font-display text-lg text-white">✏️ Sözleşmeyi Düzenle</h2>
+            <p className="text-xs text-gray-400 mt-0.5 font-body">
+              <strong className="text-gold-400">{contract.studentName}</strong> — {contract.contractLabel}
+            </p>
+          </div>
+          <button onClick={onClose} className="btn-ghost text-lg w-9 h-9 p-0 flex items-center justify-center">×</button>
+        </div>
+        <div className="p-5 space-y-5">
+          {/* Danışman & Mesaj */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-gray-500 mb-1 font-body">Danışman Adı</label>
+              <input className="input-field text-sm" value={danismanAdi} onChange={e => setDanismanAdi(e.target.value)} />
+            </div>
+            <div>
+              <label className="block text-xs text-gray-500 mb-1 font-body">Mesaj (opsiyonel)</label>
+              <input className="input-field text-sm" value={message} onChange={e => setMessage(e.target.value)} />
+            </div>
+          </div>
+
+          {/* Services */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-sm font-medium text-gray-300 font-body">📋 Hizmet Kalemleri</label>
+              <div>
+                <button onClick={() => setServices(templates[contract.packageKey]?.defaultServices ? JSON.parse(JSON.stringify(templates[contract.packageKey].defaultServices)) : [])} className="btn-ghost text-xs py-1 px-2 text-yellow-500 mr-2">↺ Varsayılanlar</button>
+                <button onClick={addService} className="btn-ghost text-xs py-1 px-2">+ Ekle</button>
+              </div>
+            </div>
+            <div className="flex gap-2 items-center mb-1 px-1">
+              <span className="flex-[2] text-xs text-gray-500 font-body">Hizmet</span>
+              <span className="flex-[3] text-xs text-gray-500 font-body">Detay</span>
+              <span className="w-20 text-xs text-gray-500 font-body text-center">Seans</span>
+              <span className="w-8"></span>
+            </div>
+            <div className="space-y-2">
+              {services.map((s, i) => (
+                <div key={i} className="flex gap-2 items-center">
+                  <input className="input-field flex-[2] text-sm" style={{minWidth:'100px'}} placeholder="Hizmet adı" value={s.hizmet}
+                    onChange={e => updateService(i, 'hizmet', e.target.value)} />
+                  <input className="input-field flex-[3] text-sm" style={{minWidth:'140px'}} placeholder="Detay" value={s.detay}
+                    onChange={e => updateService(i, 'detay', e.target.value)} />
+                  <input className="input-field w-20 text-sm text-center" type="number" min="0" placeholder="—"
+                    value={s.seans || ''}
+                    onChange={e => updateService(i, 'seans', e.target.value ? Number(e.target.value) : '')} />
+                  <button onClick={() => removeService(i)} className="text-red-400 hover:text-red-300 text-sm w-8 text-center">✕</button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Pricing */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-sm font-medium text-gray-300 font-body">💰 Fiyatlandırma</label>
+              <select className="input-field text-sm w-24 py-1" value={pricing.paraBirimi || 'USD'}
+                onChange={e => setPricing(p => ({ ...p, paraBirimi: e.target.value }))}>
+                {PARA_BIRIMLERI.map(pb => <option key={pb} value={pb} style={{ background: '#080D1A' }}>{pb}</option>)}
+              </select>
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs text-gray-500 mb-1 font-body">Liste Fiyatı</label>
+                <input className="input-field text-sm" type="number" value={pricing.listeFiyati}
+                  onFocus={e => e.target.select()}
+                  onChange={e => setPricing(p => ({ ...p, listeFiyati: Number(e.target.value) }))} />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-500 mb-1 font-body">İndirim ({pricing.paraBirimi || 'USD'})</label>
+                <input className="input-field text-sm" type="number" value={pricing.indirimTutari}
+                  onFocus={e => e.target.select()}
+                  onChange={e => setPricing(p => ({ ...p, indirimTutari: Number(e.target.value) }))} />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-500 mb-1 font-body">Net Tutar</label>
+                <div className="input-field text-sm flex items-center font-bold" style={{ color: '#22c55e' }}>
+                  {pricing.netTutar?.toLocaleString('tr-TR')} {pricing.paraBirimi || 'USD'}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Ek Hizmetler */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-sm font-medium text-gray-300 font-body">🎯 Ek Hizmetler</label>
+              <button onClick={addEkHizmet} className="btn-ghost text-xs py-1 px-2">+ Ekle</button>
+            </div>
+            {ekHizmetler.length > 0 && (
+              <div className="space-y-2">
+                <div style={{display:'grid', gridTemplateColumns:'1fr 70px 90px 90px 32px', gap:'8px', padding:'0 4px'}}>
+                  <span className="text-xs text-gray-500 font-body">Hizmet</span>
+                  <span className="text-xs text-gray-500 font-body text-center">Seans</span>
+                  <span className="text-xs text-gray-500 font-body text-center">Ücret</span>
+                  <span className="text-xs text-gray-500 font-body text-center">İndirim</span>
+                  <span></span>
+                </div>
+                {ekHizmetler.map((e, i) => (
+                  <div key={i} style={{display:'grid', gridTemplateColumns:'1fr 70px 90px 90px 32px', gap:'8px', alignItems:'center'}}>
+                    <select className="input-field text-sm" style={{width:'100%', minWidth:0}} value={e.hizmet}
+                      onChange={ev => {
+                        const val = ev.target.value
+                        const selected = EK_HIZMET_KATALOGU.find(k => k.hizmet === val)
+                        setEkHizmetler(prev => prev.map((item, idx) => idx === i ? {
+                          ...item, hizmet: val,
+                          ...(selected ? { fiyat: selected.fiyat, detay: selected.detay } : {})
+                        } : item))
+                      }}>
+                      <option value="" style={{background:'#080D1A'}}>— Seçin —</option>
+                      {EK_HIZMET_KATALOGU.map(k => (
+                        <option key={k.hizmet} value={k.hizmet} style={{background:'#080D1A'}}>{k.hizmet} — ${k.fiyat}</option>
+                      ))}
+                    </select>
+                    <input className="input-field text-sm text-center" style={{width:'100%'}} type="number" min="0" placeholder="—"
+                      value={e.seans || ''} onChange={ev => updateEkHizmet(i, 'seans', ev.target.value ? Number(ev.target.value) : '')} />
+                    <input className="input-field text-sm text-center" style={{width:'100%'}} type="number" min="0" placeholder="Ücret"
+                      value={e.fiyat || ''} onChange={ev => updateEkHizmet(i, 'fiyat', Number(ev.target.value))} />
+                    <input className="input-field text-sm text-center" style={{width:'100%'}} type="number" min="0" placeholder="İndirim"
+                      value={e.indirim || ''} onChange={ev => updateEkHizmet(i, 'indirim', Number(ev.target.value))} />
+                    <button onClick={() => removeEkHizmet(i)} className="text-red-400 hover:text-red-300 text-sm text-center">✕</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Admin Fee & Doğrudan Ödeme (study_abroad) */}
+          {isStudyAbroad && (
+            <>
+              <div className="flex items-center gap-3">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" checked={adminFee.enabled}
+                    onChange={e => setAdminFee(af => ({ ...af, enabled: e.target.checked }))}
+                    className="w-4 h-4 rounded" />
+                  <span className="text-sm text-gray-300 font-body">🏛️ Administration Fee</span>
+                </label>
+                {adminFee.enabled && (
+                  <input className="input-field text-sm w-28" type="number" value={adminFee.tutar}
+                    onChange={e => setAdminFee(af => ({ ...af, tutar: Number(e.target.value) }))} />
+                )}
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={dogrudanOdeme.enabled}
+                  onChange={e => setDogrudanOdeme(d => ({ ...d, enabled: e.target.checked }))}
+                  className="w-4 h-4 rounded" />
+                <span className="text-sm text-gray-300 font-body">🏫 Öğrenci kalan tutarı okula ödeyecek</span>
+              </label>
+            </>
+          )}
+
+          {/* Installments */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-sm font-medium text-gray-300 font-body">📅 Taksit Planı</label>
+              <button onClick={addInstallment} className="btn-ghost text-xs py-1 px-2">+ Taksit Ekle</button>
+            </div>
+            {installments.length === 0 ? (
+              <p className="text-xs text-gray-600 font-body">Taksit planı yok (tek ödeme)</p>
+            ) : (
+              <div className="space-y-2">
+                {installments.map((inst, i) => (
+                  <div key={i} className="flex gap-2 items-center">
+                    <span className="text-xs text-gray-500 w-16 font-body">{i + 1}. Taksit</span>
+                    <input className="input-field flex-1 text-sm" type="date" value={inst.tarih}
+                      onChange={e => updateInstallment(i, 'tarih', e.target.value)} />
+                    <input className="input-field w-28 text-sm" type="number" placeholder="Tutar" value={inst.tutar || ''}
+                      onFocus={e => e.target.select()}
+                      onChange={e => updateInstallment(i, 'tutar', Number(e.target.value))} />
+                    <span className="text-xs text-gray-400">{pricing.paraBirimi || 'USD'}</span>
+                    <button onClick={() => removeInstallment(i)} className="text-red-400 hover:text-red-300 text-sm px-2">✕</button>
+                  </div>
+                ))}
+                {(() => {
+                  const toplam = installments.reduce((s, i) => s + (i.tutar || 0), 0)
+                  const match = Math.abs(toplam - pricing.netTutar) <= 1
+                  return (
+                    <div className={`text-xs font-body p-2 rounded ${match ? 'text-green-400 bg-green-500/10' : 'text-red-400 bg-red-500/10'}`}>
+                      Taksit Toplamı: {toplam.toLocaleString('tr-TR')} {pricing.paraBirimi || 'USD'} {match ? '✓ Eşleşiyor' : `≠ Net Tutar (${pricing.netTutar?.toLocaleString('tr-TR')} ${pricing.paraBirimi || 'USD'})`}
+                    </div>
+                  )
+                })()}
+              </div>
+            )}
+          </div>
+
+          <div className="flex gap-3 pt-3">
+            <button onClick={onClose} className="btn-ghost flex-1">İptal</button>
+            <button onClick={handleSave} disabled={loading} className="btn-primary flex-1 flex items-center justify-center gap-2">
+              {loading ? <><span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin inline-block" /> Kaydediliyor...</> : '💾 Kaydet'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ─── Contract Row ────────────────────────────────────────────────────────────
 function getRemainingTime(expiresAt) {
   if (!expiresAt) return { text: '—', urgent: false }
@@ -564,7 +889,7 @@ function getRemainingTime(expiresAt) {
   return { text: `${diffHours}sa`, urgent: true }
 }
 
-function ContractRow({ contract, onCopy, onDownload, onDelete, onUpdate }) {
+function ContractRow({ contract, onCopy, onDownload, onDelete, onUpdate, onRenew, onEdit }) {
   const remaining = contract.status === 'pending' ? getRemainingTime(contract.expiresAt) : null
   return (
     <tr className="border-b border-white/5 hover:bg-white/[0.02] transition-colors group">
@@ -602,6 +927,12 @@ function ContractRow({ contract, onCopy, onDownload, onDelete, onUpdate }) {
           {contract.status === 'signed' && (
             <button onClick={() => onDownload(contract)} className="btn-ghost text-xs py-1 px-2" title="PDF indir">📥</button>
           )}
+          {contract.status !== 'signed' && (
+            <button onClick={() => onEdit(contract)} className="btn-ghost text-xs py-1 px-2 text-blue-400 hover:text-blue-300" title="Düzenle">✏️</button>
+          )}
+          {contract.status === 'expired' && (
+            <button onClick={() => onRenew(contract)} className="btn-ghost text-xs py-1 px-2 text-yellow-400 hover:text-yellow-300" title="Yenile">🔄</button>
+          )}
           {contract.status === 'pending' && (
             <button onClick={async () => {
               if (confirm(`"${contract.studentName}" sözleşmesini fiziki olarak imzalandı olarak işaretlemek istiyor musunuz?`)) {
@@ -629,6 +960,8 @@ export default function AdminDashboard() {
   const [copied, setCopied] = useState(null)
   const [downloading, setDownloading] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [renewContract, setRenewContract] = useState(null)
+  const [editContract, setEditContract] = useState(null)
 
   const TABS = ['Tümü', 'Beklemede', 'İmzalandı', 'Süresi Dolmuş']
 
@@ -799,6 +1132,8 @@ export default function AdminDashboard() {
                   </thead>
                   <tbody>
                     {filtered.map(c => <ContractRow key={c.id} contract={c} onCopy={copyLink} onDownload={handleDownload}
+                      onRenew={(contract) => setRenewContract(contract)}
+                      onEdit={(contract) => setEditContract(contract)}
                       onUpdate={async (id, updates) => {
                         try {
                           await fetch(`/api/contract/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-admin-auth': 'OneduAdmin2026*' }, body: JSON.stringify(updates) })
@@ -824,6 +1159,8 @@ export default function AdminDashboard() {
       </div>
 
       {showModal && <SendModal onClose={() => setShowModal(false)} onSent={() => { setShowModal(false); fetchContracts() }} />}
+      {renewContract && <RenewDialog contract={renewContract} onClose={() => setRenewContract(null)} onRenewed={() => fetchContracts()} />}
+      {editContract && <EditModal contract={editContract} onClose={() => setEditContract(null)} onSaved={() => fetchContracts()} />}
     </>
   )
 }
